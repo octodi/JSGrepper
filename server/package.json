@@ -1,0 +1,38 @@
+{
+  "name": "js-grepper-server",
+  "version": "0.1.0",
+  "description": "Analysis server for JS Grepper — extracts descriptors from JavaScript captured by the Burp extension",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "jsgrepper-server": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/cli.js",
+    "test": "tsc && vitest run",
+    "test:watch": "vitest",
+    "bundle": "node scripts/bundle.mjs",
+    "package": "npm run bundle && node scripts/package.mjs",
+    "package:host": "npm run bundle && node scripts/package.mjs host"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.26.0",
+    "@babel/traverse": "^7.26.0",
+    "@babel/types": "^7.26.0",
+    "js-beautify": "^2.0.3"
+  },
+  "devDependencies": {
+    "@types/babel__traverse": "^7.20.6",
+    "@types/js-beautify": "^1.14.3",
+    "@types/node": "^24.13.3",
+    "@yao-pkg/pkg": "^6.21.0",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.10"
+  }
+}
