@@ -22,6 +22,17 @@ Thumbs.db
 __pycache__/
 *.pyc
 
+# Analysis server build output and dependencies
+/server/node_modules/
+/server/dist/
+/server/build/
+
+# Project databases produced by the analysis server. These hold captured
+# JavaScript and findings from real engagements — never commit one.
+*.jsg
+*.jsg-wal
+*.jsg-shm
+
 # Local runtime data folders (where captured JavaScript files might be saved)
 js_saved/
 js-grepper/

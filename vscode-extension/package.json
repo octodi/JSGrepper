@@ -1,8 +1,8 @@
 {
   "name": "js-grepper",
   "displayName": "JS Grepper",
-  "description": "Real-time JavaScript capture from Burp Suite — files land in your workspace for search & AI",
-  "version": "0.2.0",
+  "description": "Browse JavaScript captured from Burp Suite and the descriptors extracted from it — routes, secrets, GraphQL, sinks",
+  "version": "0.3.0",
   "publisher": "local",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
@@ -17,44 +17,53 @@
       }]
     },
     "views": {
-      "js-grepper-container": [{
-        "id": "jsGrepper.fileTree",
-        "name": "Captured Scripts"
-      }]
+      "js-grepper-container": [
+        { "id": "jsGrepper.findings", "name": "Findings" },
+        { "id": "jsGrepper.scripts",  "name": "Captured Scripts" }
+      ]
     },
     "commands": [
-      { "command": "jsGrepper.startServer",  "title": "Start Listener",  "icon": "$(play)",        "category": "JS Grepper" },
-      { "command": "jsGrepper.stopServer",   "title": "Stop Listener",   "icon": "$(debug-stop)",  "category": "JS Grepper" },
-      { "command": "jsGrepper.clearFiles",   "title": "Clear Index",     "icon": "$(clear-all)",   "category": "JS Grepper" },
-      { "command": "jsGrepper.openFolder",   "title": "Open Session Folder", "icon": "$(folder-opened)", "category": "JS Grepper" },
-      { "command": "jsGrepper.openFile",     "title": "Open Script",                               "category": "JS Grepper" },
-      { "command": "jsGrepper.toggleServer", "title": "Toggle Listener",                           "category": "JS Grepper" }
+      { "command": "jsGrepper.refresh",        "title": "Refresh",             "icon": "$(refresh)",       "category": "JS Grepper" },
+      { "command": "jsGrepper.reconnect",      "title": "Reconnect to Server", "icon": "$(debug-restart)", "category": "JS Grepper" },
+      { "command": "jsGrepper.searchFindings", "title": "Search Findings",     "icon": "$(search)",        "category": "JS Grepper" },
+      { "command": "jsGrepper.filterSeverity", "title": "Filter by Severity",  "icon": "$(filter)",        "category": "JS Grepper" },
+      { "command": "jsGrepper.clearFilters",   "title": "Clear Filters",       "icon": "$(clear-all)",     "category": "JS Grepper" },
+      { "command": "jsGrepper.openWorkspace",  "title": "Open Capture Folder", "icon": "$(folder-opened)", "category": "JS Grepper" },
+      { "command": "jsGrepper.copyValue",      "title": "Copy Value",          "icon": "$(copy)",          "category": "JS Grepper" },
+      { "command": "jsGrepper.openFinding",    "title": "Go to Finding",                                   "category": "JS Grepper" },
+      { "command": "jsGrepper.openScript",     "title": "Open Script",                                     "category": "JS Grepper" }
     ],
     "menus": {
       "view/title": [
-        { "command": "jsGrepper.startServer", "when": "view == jsGrepper.fileTree", "group": "navigation@1" },
-        { "command": "jsGrepper.stopServer",  "when": "view == jsGrepper.fileTree", "group": "navigation@2" },
-        { "command": "jsGrepper.openFolder",  "when": "view == jsGrepper.fileTree", "group": "navigation@3" },
-        { "command": "jsGrepper.clearFiles",  "when": "view == jsGrepper.fileTree", "group": "navigation@4" }
+        { "command": "jsGrepper.searchFindings", "when": "view == jsGrepper.findings", "group": "navigation@1" },
+        { "command": "jsGrepper.filterSeverity", "when": "view == jsGrepper.findings", "group": "navigation@2" },
+        { "command": "jsGrepper.clearFilters",   "when": "view == jsGrepper.findings", "group": "navigation@3" },
+        { "command": "jsGrepper.refresh",        "when": "view == jsGrepper.findings", "group": "navigation@4" },
+        { "command": "jsGrepper.refresh",        "when": "view == jsGrepper.scripts",  "group": "navigation@1" },
+        { "command": "jsGrepper.openWorkspace",  "when": "view == jsGrepper.scripts",  "group": "navigation@2" },
+        { "command": "jsGrepper.reconnect",      "when": "view == jsGrepper.scripts",  "group": "navigation@3" }
+      ],
+      "view/item/context": [
+        { "command": "jsGrepper.copyValue", "when": "view == jsGrepper.findings && viewItem == finding", "group": "inline" }
       ]
     },
     "configuration": {
       "title": "JS Grepper",
       "properties": {
-        "jsGrepper.port": {
-          "type": "number",
-          "default": 7777,
-          "description": "Port the listener binds on (match this in the Burp JS Saver tab)"
-        },
-        "jsGrepper.sessionDir": {
+        "jsGrepper.serverUrl": {
           "type": "string",
-          "default": "~/js-grepper",
-          "description": "Folder where captured JS files are saved. Auto-added to workspace so search and AI agents can read them."
+          "default": "http://127.0.0.1:7788",
+          "description": "Base URL of the JS Grepper analysis server (match the server's --port flag and the URL in the Burp JS Saver tab)."
         },
-        "jsGrepper.autoOpen": {
+        "jsGrepper.mountWorkspaceFolder": {
           "type": "boolean",
-          "default": false,
-          "description": "Automatically open each captured JS file in the editor as it arrives"
+          "default": true,
+          "description": "Add the server's capture directory to the workspace so search and AI extensions can read the captured scripts."
+        },
+        "jsGrepper.workspaceDir": {
+          "type": "string",
+          "default": "",
+          "description": "Override the capture directory to mount. Leave empty to use the directory the server reports."
         }
       }
     }

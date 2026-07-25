@@ -1,0 +1,6 @@
+node_modules/
+dist/
+build/
+*.jsg
+*.jsg-wal
+*.jsg-shm

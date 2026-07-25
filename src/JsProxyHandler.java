@@ -24,9 +24,17 @@ public class JsProxyHandler implements ProxyResponseHandler {
 
     private final MontoyaApi api;
     private final JsSaverTab tab;
-    private final JsVsCodeSender vsCodeSender;
+    private final JsServerSender serverSender;
 
-    /** Dedup: host + path combinations already persisted in this session. */
+    /**
+     * Dedup for the local save directory only: host + path combinations already
+     * written to disk this session.
+     *
+     * The server deliberately does not use this gate. It deduplicates on a hash
+     * of the body, which is strictly better — a cache-busted URL that serves
+     * changed code still gets analysed, and one bundle shared across hosts is
+     * analysed once rather than once per host.
+     */
     private final Set<String> savedKeys = Collections.synchronizedSet(new HashSet<>());
 
     /**
@@ -41,7 +49,8 @@ public class JsProxyHandler implements ProxyResponseHandler {
     public JsProxyHandler(MontoyaApi api, JsSaverTab tab) {
         this.api          = api;
         this.tab          = tab;
-        this.vsCodeSender = new JsVsCodeSender(tab);
+        this.serverSender = new JsServerSender(tab);
+        tab.attachSender(this.serverSender);
     }
 
     // ── ProxyResponseHandler ──────────────────────────────────────────────────
@@ -58,58 +67,26 @@ public class JsProxyHandler implements ProxyResponseHandler {
 
             String host = interceptedResponse.initiatingRequest().httpService().host();
             String rawPath = interceptedResponse.initiatingRequest().path();
-
-            // Strip query string for dedup key and filename
             String path = stripQuery(rawPath);
-            String dedupKey = host + "|" + path;
 
-            if (savedKeys.contains(dedupKey)) return ProxyResponseReceivedAction.continueWith(interceptedResponse);
-            savedKeys.add(dedupKey);
-
-            String saveDir = tab.getSaveDir();
-            if (saveDir == null || saveDir.isBlank()) {
-                tab.log("[WARN] No save directory set – skipping.");
-                return ProxyResponseReceivedAction.continueWith(interceptedResponse);
-            }
+            String protocol  = interceptedResponse.initiatingRequest().httpService().secure() ? "https" : "http";
+            String sourceUrl = protocol + "://" + host + rawPath;
+            String body      = bodyAsString(interceptedResponse);
 
             // Primary: use the top-level page the user navigated to.
-            // Fallback: Referer > Origin > serving host (handles direct script loads
+            // Fallback: Origin > Referer > serving host (handles direct script loads
             // before any navigation is detected).
             String loadedByHost = (currentNavHost != null)
                 ? currentNavHost
                 : determineOriginatingHost(interceptedResponse);
 
-            // Build save path: <saveDir>/<loadedByHost>/<filename>.js
-            String filename = toSafeFilename(path);
-            Path dir  = Paths.get(saveDir, sanitizeHost(loadedByHost));
-            Files.createDirectories(dir);
-            Path file = dir.resolve(filename);
+            // Send the raw body to the analysis server. It beautifies and writes
+            // the canonical copy itself, so that the line numbers in its findings
+            // address the file VS Code actually opens.
+            serverSender.send(host, loadedByHost, path, sourceUrl, body);
 
-            // Avoid clobbering a previously saved file with the same sanitised name
-            file = uniquePath(file);
-
-            // Get body as string, beautify, then prepend a source comment
-            String protocol   = interceptedResponse.initiatingRequest().httpService().secure() ? "https" : "http";
-            String sourceUrl  = protocol + "://" + host + rawPath;
-            String capturedAt = java.time.Instant.now().toString();
-
-            String body      = bodyAsString(interceptedResponse);
-            String beautified = new JavaScriptBeautifier(body).beautify();
-
-            String header = "// ==================================================\n" +
-                            "// Source  : " + sourceUrl + "\n" +
-                            "// Page    : " + loadedByHost + "\n" +
-                            "// Captured: " + capturedAt + "\n" +
-                            "// ==================================================\n\n";
-
-            String output = header + beautified;
-
-            Files.writeString(file, output, StandardCharsets.UTF_8);
-            tab.incrementSaved();
-            tab.log("[SAVED] " + host + rawPath + "\n        → " + file);
-
-            // Stream to VS Code if enabled (fire-and-forget, won't block proxy)
-            vsCodeSender.send(loadedByHost, path, protocol + "://" + host + rawPath, output);
+            // The local save directory is an independent convenience copy.
+            saveLocally(host, loadedByHost, path, rawPath, sourceUrl, body);
 
         } catch (Exception e) {
             tab.log("[ERROR] " + e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -124,6 +101,35 @@ public class JsProxyHandler implements ProxyResponseHandler {
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    /**
+     * Writes a beautified copy under the user's chosen save directory. This is
+     * separate from what the server stores and keeps the plain grep-a-folder
+     * workflow working whether or not the server is running.
+     */
+    private void saveLocally(String host, String loadedByHost, String path,
+                             String rawPath, String sourceUrl, String body) throws IOException {
+        String saveDir = tab.getSaveDir();
+        if (saveDir == null || saveDir.isBlank()) return;
+
+        String dedupKey = host + "|" + path;
+        if (!savedKeys.add(dedupKey)) return;
+
+        Path dir = Paths.get(saveDir, sanitizeHost(loadedByHost));
+        Files.createDirectories(dir);
+        Path file = uniquePath(dir.resolve(toSafeFilename(path)));
+
+        String header = "// ==================================================\n" +
+                        "// Source  : " + sourceUrl + "\n" +
+                        "// Page    : " + loadedByHost + "\n" +
+                        "// Captured: " + java.time.Instant.now() + "\n" +
+                        "// ==================================================\n\n";
+
+        Files.writeString(file, header + new JavaScriptBeautifier(body).beautify(),
+                          StandardCharsets.UTF_8);
+        tab.incrementSaved();
+        tab.log("[SAVED] " + host + rawPath + "\n        → " + file);
+    }
 
     private boolean isJavaScript(InterceptedResponse resp) {
         for (HttpHeader h : resp.headers()) {
