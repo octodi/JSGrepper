@@ -32,10 +32,15 @@ public class JsSaverTab extends JPanel {
     private final JTextArea     logArea;
     private final JLabel        statsLabel;
     private final AtomicInteger savedCount = new AtomicInteger(0);
+    private final AtomicInteger sentCount  = new AtomicInteger(0);
 
-    // VS Code integration
-    private final JToggleButton vsCodeBtn;
-    private final JTextField    vsCodePortField;
+    // Analysis server integration
+    private final JToggleButton serverBtn;
+    private final JTextField    serverUrlField;
+    private final JLabel        serverStatusLabel;
+
+    /** Set once the proxy handler is constructed; used for health probes. */
+    private volatile JsServerSender sender;
 
     // ── constructor ───────────────────────────────────────────────────────────
     public JsSaverTab() {
@@ -116,53 +121,57 @@ public class JsSaverTab extends JPanel {
         g.gridx = 0; g.gridy = 1; g.gridwidth = 3; g.weightx = 1.0;
         card.add(controls, g);
 
-        // Row 2 – VS Code integration
-        JLabel vsCodeLbl = makeLabel("VS Code:", true);
+        // Row 2 – analysis server integration
+        JLabel serverLbl = makeLabel("Analysis Server:", true);
 
-        vsCodeBtn = new JToggleButton("⚡  Send to VS Code");
-        vsCodeBtn.setBackground(BTN_GREY);
-        vsCodeBtn.setForeground(Color.WHITE);
-        vsCodeBtn.setFont(new Font("Segoe UI", Font.BOLD, 12));
-        vsCodeBtn.setFocusPainted(false);
-        vsCodeBtn.setBorderPainted(false);
-        vsCodeBtn.setPreferredSize(new Dimension(170, 30));
-        vsCodeBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        vsCodeBtn.setToolTipText("Stream captured JS to the VS Code JS Grepper extension");
+        serverBtn = new JToggleButton("⚡  Send to Server");
+        serverBtn.setBackground(BTN_GREY);
+        serverBtn.setForeground(Color.WHITE);
+        serverBtn.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        serverBtn.setFocusPainted(false);
+        serverBtn.setBorderPainted(false);
+        serverBtn.setPreferredSize(new Dimension(170, 30));
+        serverBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        serverBtn.setToolTipText("Stream captured JavaScript to jsgrepper-server for analysis");
 
-        JLabel portLbl = makeLabel("Port:", false);
-        portLbl.setBorder(new EmptyBorder(0, 16, 0, 4));
+        JLabel urlLbl = makeLabel("URL:", false);
+        urlLbl.setBorder(new EmptyBorder(0, 16, 0, 4));
 
-        vsCodePortField = new JTextField("7777", 6);
-        vsCodePortField.setBackground(BG_INPUT);
-        vsCodePortField.setForeground(Color.WHITE);
-        vsCodePortField.setCaretColor(Color.WHITE);
-        vsCodePortField.setFont(new Font("Consolas", Font.PLAIN, 12));
-        vsCodePortField.setBorder(BorderFactory.createCompoundBorder(
+        serverUrlField = new JTextField("http://127.0.0.1:7788", 20);
+        serverUrlField.setBackground(BG_INPUT);
+        serverUrlField.setForeground(Color.WHITE);
+        serverUrlField.setCaretColor(Color.WHITE);
+        serverUrlField.setFont(new Font("Consolas", Font.PLAIN, 12));
+        serverUrlField.setBorder(BorderFactory.createCompoundBorder(
             new LineBorder(new Color(70, 75, 88), 1),
             new EmptyBorder(4, 6, 4, 6)));
-        vsCodePortField.setToolTipText("Must match jsGrepper.port setting in VS Code");
+        serverUrlField.setToolTipText("Where jsgrepper-server is listening (see its --port flag)");
 
-        JLabel vsHintLbl = makeLabel("  ← Drag & drop the built .vsix file into VS Code to install", false);
-        vsHintLbl.setForeground(FG_MUTED);
+        serverStatusLabel = makeLabel("● not checked", false);
+        serverStatusLabel.setForeground(FG_MUTED);
+        serverStatusLabel.setBorder(new EmptyBorder(0, 12, 0, 0));
 
-        JPanel vsControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        vsControls.setBackground(BG_CARD);
-        vsControls.add(vsCodeBtn);
-        vsControls.add(portLbl);
-        vsControls.add(vsCodePortField);
-        vsControls.add(vsHintLbl);
+        JPanel serverControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        serverControls.setBackground(BG_CARD);
+        serverControls.add(serverBtn);
+        serverControls.add(urlLbl);
+        serverControls.add(serverUrlField);
+        serverControls.add(serverStatusLabel);
 
-        g.gridx = 0; g.gridy = 2; g.gridwidth = 3; g.weightx = 1.0;
-        card.add(vsCodeLbl,   new java.awt.GridBagConstraints() {{ gridx=0; gridy=2; gridwidth=1; weightx=0; fill=GridBagConstraints.HORIZONTAL; insets=new Insets(5,6,5,6); }});
-        card.add(vsControls,  new java.awt.GridBagConstraints() {{ gridx=1; gridy=2; gridwidth=2; weightx=1.0; fill=GridBagConstraints.HORIZONTAL; insets=new Insets(5,6,5,6); }});
+        card.add(serverLbl,      new GridBagConstraints() {{ gridx=0; gridy=2; gridwidth=1; weightx=0;   fill=GridBagConstraints.HORIZONTAL; insets=new Insets(5,6,5,6); }});
+        card.add(serverControls, new GridBagConstraints() {{ gridx=1; gridy=2; gridwidth=2; weightx=1.0; fill=GridBagConstraints.HORIZONTAL; insets=new Insets(5,6,5,6); }});
 
-        // VS Code toggle colours
-        vsCodeBtn.addItemListener(e -> {
-            boolean on = vsCodeBtn.isSelected();
-            vsCodeBtn.setText(on ? "⚡  VS Code ON" : "⚡  Send to VS Code");
-            vsCodeBtn.setBackground(on ? new Color(90, 60, 180) : BTN_GREY);
-            log(on ? "[VSCODE] Streaming enabled → port " + getVsCodePort()
-                   : "[VSCODE] Streaming disabled.");
+        serverBtn.addItemListener(e -> {
+            boolean on = serverBtn.isSelected();
+            serverBtn.setText(on ? "⚡  Server ON" : "⚡  Send to Server");
+            serverBtn.setBackground(on ? new Color(90, 60, 180) : BTN_GREY);
+            if (on) {
+                log("[SERVER] Streaming enabled → " + getServerUrl());
+                probeServer();
+            } else {
+                log("[SERVER] Streaming disabled.");
+                setServerStatus(false, "disabled");
+            }
         });
 
         // ── log area ──────────────────────────────────────────────────────────
@@ -221,17 +230,38 @@ public class JsSaverTab extends JPanel {
     /** Whether the handler should capture JS responses. */
     public boolean isEnabled()       { return enableBtn.isSelected(); }
 
-    /** Whether captured JS should be streamed to VS Code. */
-    public boolean isVsCodeEnabled() { return vsCodeBtn.isSelected(); }
+    /** Whether captured JS should be streamed to the analysis server. */
+    public boolean isServerEnabled() { return serverBtn.isSelected(); }
 
-    /** Port the VS Code extension is listening on. */
-    public int getVsCodePort() {
-        try { return Integer.parseInt(vsCodePortField.getText().trim()); }
-        catch (NumberFormatException e) { return 7777; }
+    /** Base URL of the analysis server, without a trailing slash. */
+    public String getServerUrl() {
+        String url = serverUrlField.getText().trim();
+        if (url.isEmpty()) url = "http://127.0.0.1:7788";
+        if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://" + url;
+        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
+        return url;
     }
 
     /** Directory where JS files should be saved. */
     public String getSaveDir()  { return dirField.getText().trim(); }
+
+    /** Wires the sender in so the tab can run health probes against it. */
+    public void attachSender(JsServerSender sender) {
+        this.sender = sender;
+    }
+
+    /** Updates the connection indicator next to the server URL. */
+    public void setServerStatus(boolean ok, String detail) {
+        SwingUtilities.invokeLater(() -> {
+            serverStatusLabel.setText("● " + detail);
+            serverStatusLabel.setForeground(ok ? FG_GREEN : new Color(220, 100, 100));
+        });
+    }
+
+    private void probeServer() {
+        JsServerSender s = this.sender;
+        if (s != null) s.checkHealth();
+    }
 
     /** Append a timestamped message to the log area (thread-safe). */
     public void log(String msg) {
@@ -244,8 +274,21 @@ public class JsSaverTab extends JPanel {
 
     /** Increment the saved-files counter (thread-safe). */
     public void incrementSaved() {
-        int n = savedCount.incrementAndGet();
-        SwingUtilities.invokeLater(() -> statsLabel.setText("Files saved: " + n));
+        savedCount.incrementAndGet();
+        refreshStats();
+    }
+
+    /** Increment the count of scripts accepted by the analysis server (thread-safe). */
+    public void incrementSent() {
+        sentCount.incrementAndGet();
+        refreshStats();
+    }
+
+    private void refreshStats() {
+        int saved = savedCount.get();
+        int sent  = sentCount.get();
+        SwingUtilities.invokeLater(() ->
+            statsLabel.setText("Files saved: " + saved + "   ·   Sent to server: " + sent));
     }
 
     // ── private factory helpers ───────────────────────────────────────────────
